@@ -1,0 +1,6 @@
+{
+  "name": "Twahirah Islamic Center",
+  "description": "Student learning portal for Twahirah Islamic Center featuring course classrooms, audio and video lessons, attendance tracking, Mobile Money payment receipts, teacher feedback, and announcements.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
