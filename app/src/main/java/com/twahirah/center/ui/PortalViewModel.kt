@@ -1,9 +1,13 @@
 package com.twahirah.center.ui
 
 import android.app.Application
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.twahirah.center.auth.GoogleAuthResult
+import com.twahirah.center.auth.signOutFromGoogle
 import com.twahirah.center.data.TwahirahRepository
+import com.twahirah.center.model.AdminEnrollmentItem
 import com.twahirah.center.model.AnnouncementRecord
 import com.twahirah.center.model.AttendanceEntry
 import com.twahirah.center.model.AttendanceStatus
@@ -11,14 +15,19 @@ import com.twahirah.center.model.AttendanceSummary
 import com.twahirah.center.model.Course
 import com.twahirah.center.model.CurriculumPayload
 import com.twahirah.center.model.EnrollmentItem
+import com.twahirah.center.model.EnrollmentStatus
 import com.twahirah.center.model.FeedbackItem
 import com.twahirah.center.model.LessonType
+import com.twahirah.center.model.LivePlatform
+import com.twahirah.center.model.LiveSessionItem
 import com.twahirah.center.model.NavRoute
 import com.twahirah.center.model.PaymentEntry
 import com.twahirah.center.model.PaymentStatus
 import com.twahirah.center.model.Role
 import com.twahirah.center.model.RosterItem
 import com.twahirah.center.model.SetupStatus
+import com.twahirah.center.model.StudyMessageRecord
+import com.twahirah.center.model.TeacherActivityItem
 import com.twahirah.center.model.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +54,7 @@ data class PortalUiState(
     val paymentCourseId: Int? = null,
     val authBusy: Boolean = false,
     val authError: String? = null,
+    val shouldAttemptAutoSignIn: Boolean = true,
     val courses: List<Course> = emptyList(),
     val enrollments: List<EnrollmentItem> = emptyList(),
     val announcements: List<AnnouncementRecord> = emptyList(),
@@ -56,6 +66,11 @@ data class PortalUiState(
     val adminPayments: List<PaymentEntry> = emptyList(),
     val feedbackItems: List<FeedbackItem> = emptyList(),
     val allUsers: List<UserProfile> = emptyList(),
+    val liveSessions: List<LiveSessionItem> = emptyList(),
+    val activeStudySession: LiveSessionItem? = null,
+    val studyMessages: List<StudyMessageRecord> = emptyList(),
+    val adminEnrollments: List<AdminEnrollmentItem> = emptyList(),
+    val teacherActivity: List<TeacherActivityItem> = emptyList(),
     val curriculum: CurriculumPayload? = null,
     val curriculumLoading: Boolean = false,
     val portalError: String? = null,
@@ -74,6 +89,18 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearAuthError() {
         _uiState.update { it.copy(authError = null) }
+    }
+
+    fun setAuthBusy(busy: Boolean) {
+        _uiState.update { it.copy(authBusy = busy) }
+    }
+
+    fun setAuthError(message: String?) {
+        _uiState.update { it.copy(authBusy = false, authError = message) }
+    }
+
+    fun markAutoSignInAttempted() {
+        _uiState.update { it.copy(shouldAttemptAutoSignIn = false) }
     }
 
     fun clearNotice() {
@@ -125,6 +152,21 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
                 val allUsers = if (isAdmin) {
                     repo.getAllUsers(currentUser).getOrDefault(emptyList())
                 } else emptyList()
+                val liveSessions = repo.getLiveSessions(currentUser)
+                val adminEnrollments = if (isAdmin) {
+                    repo.getAdminEnrollments(currentUser).getOrDefault(emptyList())
+                } else emptyList()
+                val teacherActivity = if (isAdmin) {
+                    repo.getTeacherActivity(currentUser).getOrDefault(emptyList())
+                } else emptyList()
+
+                val activeRoom = _uiState.value.activeStudySession
+                val updatedRoom = activeRoom?.let { curr ->
+                    liveSessions.find { it.id == curr.id } ?: curr
+                }
+                val studyMessages = if (updatedRoom != null) {
+                    repo.getStudyMessages(updatedRoom.id)
+                } else emptyList()
 
                 _uiState.update {
                     it.copy(
@@ -139,6 +181,11 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
                         adminPayments = adminPayments,
                         feedbackItems = feedback,
                         allUsers = allUsers,
+                        liveSessions = liveSessions,
+                        activeStudySession = updatedRoom,
+                        studyMessages = studyMessages,
+                        adminEnrollments = adminEnrollments,
+                        teacherActivity = teacherActivity,
                         portalError = null
                     )
                 }
@@ -150,10 +197,10 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun login(identifier: String, password: String) {
+    fun login(identifier: String, password: String, expectedRole: Role = Role.STUDENT) {
         viewModelScope.launch {
             _uiState.update { it.copy(authBusy = true, authError = null) }
-            repo.login(identifier, password).fold(
+            repo.login(identifier, password, expectedRole).fold(
                 onSuccess = { profile ->
                     _uiState.update {
                         it.copy(
@@ -230,15 +277,53 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun logout() {
-        _uiState.update {
-            PortalUiState(
-                initialLoading = false,
-                setupStatus = it.setupStatus,
-                courses = it.courses
+    fun signInWithGoogle(result: GoogleAuthResult, expectedRole: Role = Role.STUDENT) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(authBusy = true, authError = null, shouldAttemptAutoSignIn = false) }
+            repo.signInWithGoogle(result.email, result.displayName, expectedRole).fold(
+                onSuccess = { profile ->
+                    _uiState.update {
+                        it.copy(
+                            user = profile,
+                            authBusy = false,
+                            authError = null,
+                            shouldAttemptAutoSignIn = false,
+                            route = NavRoute.DASHBOARD,
+                            backStack = emptyList(),
+                            notice = null
+                        )
+                    }
+                    refreshPortalData()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            authBusy = false,
+                            authError = err.message ?: "Unable to finish Google Sign-In."
+                        )
+                    }
+                }
             )
         }
-        refreshPublicData()
+    }
+
+    fun logout() {
+        val credentialManager = CredentialManager.create(getApplication())
+        signOutFromGoogle(
+            credentialManager = credentialManager,
+            scope = viewModelScope,
+            onSignOutComplete = {
+                _uiState.update {
+                    PortalUiState(
+                        initialLoading = false,
+                        shouldAttemptAutoSignIn = false,
+                        setupStatus = it.setupStatus,
+                        courses = it.courses
+                    )
+                }
+                refreshPublicData()
+            }
+        )
     }
 
     fun navigate(next: NavRoute) {
@@ -251,8 +336,10 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         if (next == NavRoute.ATTENDANCE ||
+            next == NavRoute.LIVE_CLASSES ||
             next == NavRoute.PAYMENTS ||
             next == NavRoute.FEEDBACK ||
+            next == NavRoute.ADMIN_ENROLLMENTS ||
             next == NavRoute.ADMIN_PAYMENTS ||
             next == NavRoute.ADMIN_USERS ||
             next == NavRoute.DASHBOARD ||
@@ -584,6 +671,182 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
                 onFailure = { err ->
                     _uiState.update {
                         it.copy(notice = NoticeBanner(err.message ?: "Unable to create account.", isError = true))
+                    }
+                }
+            )
+        }
+    }
+
+    fun addLiveSession(
+        courseId: Int,
+        title: String,
+        platform: LivePlatform,
+        scheduleLabel: String,
+        meetingUrl: String,
+        notes: String,
+        onSuccess: () -> Unit
+    ) {
+        val currentUser = _uiState.value.user ?: return
+        viewModelScope.launch {
+            repo.addLiveSession(currentUser, courseId, title, platform, scheduleLabel, meetingUrl, notes).fold(
+                onSuccess = {
+                    _uiState.update { it.copy(notice = NoticeBanner("Live study session published.")) }
+                    onSuccess()
+                    refreshPortalData()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(notice = NoticeBanner(err.message ?: "Unable to publish live session.", isError = true))
+                    }
+                }
+            )
+        }
+    }
+
+    fun deleteLiveSession(sessionId: Int) {
+        val currentUser = _uiState.value.user ?: return
+        viewModelScope.launch {
+            repo.deleteLiveSession(currentUser, sessionId).fold(
+                onSuccess = {
+                    _uiState.update { state ->
+                        state.copy(
+                            activeStudySession = if (state.activeStudySession?.id == sessionId) null else state.activeStudySession,
+                            studyMessages = if (state.activeStudySession?.id == sessionId) emptyList() else state.studyMessages,
+                            notice = NoticeBanner("Live session removed.")
+                        )
+                    }
+                    refreshPortalData()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(notice = NoticeBanner(err.message ?: "Unable to remove session.", isError = true))
+                    }
+                }
+            )
+        }
+    }
+
+    fun openStudyRoom(session: LiveSessionItem) {
+        _uiState.update { current ->
+            val updatedStack = if (current.route == NavRoute.STUDY_ROOM) current.backStack
+            else current.backStack + current.route
+            current.copy(
+                activeStudySession = session,
+                studyMessages = emptyList(),
+                route = NavRoute.STUDY_ROOM,
+                backStack = updatedStack,
+                notice = null
+            )
+        }
+        viewModelScope.launch {
+            val msgs = repo.getStudyMessages(session.id)
+            _uiState.update { state ->
+                if (state.activeStudySession?.id == session.id) {
+                    state.copy(studyMessages = msgs)
+                } else state
+            }
+        }
+    }
+
+    fun sendStudyMessage(
+        body: String,
+        mediaUrl: String,
+        voiceNotePath: String? = null,
+        voiceNoteDurationSec: Int? = null,
+        onSuccess: () -> Unit
+    ) {
+        val currentUser = _uiState.value.user ?: return
+        val session = _uiState.value.activeStudySession ?: return
+        viewModelScope.launch {
+            repo.postStudyMessage(
+                user = currentUser,
+                sessionId = session.id,
+                courseId = session.courseId,
+                bodyRaw = body,
+                mediaUrlRaw = mediaUrl,
+                voiceNotePathRaw = voiceNotePath,
+                voiceNoteDurationSec = voiceNoteDurationSec
+            ).fold(
+                onSuccess = {
+                    val msgs = repo.getStudyMessages(session.id)
+                    _uiState.update { state ->
+                        if (state.activeStudySession?.id == session.id) {
+                            state.copy(studyMessages = msgs, notice = null)
+                        } else state
+                    }
+                    onSuccess()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(notice = NoticeBanner(err.message ?: "Unable to send message.", isError = true))
+                    }
+                }
+            )
+        }
+    }
+
+    fun approveEnrollment(enrollmentId: Int) {
+        val currentUser = _uiState.value.user ?: return
+        viewModelScope.launch {
+            repo.setEnrollmentStatus(currentUser, enrollmentId, EnrollmentStatus.ACTIVE).fold(
+                onSuccess = {
+                    _uiState.update { it.copy(notice = NoticeBanner("Student enrollment approved and unlocked.")) }
+                    refreshPortalData()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(notice = NoticeBanner(err.message ?: "Unable to approve enrollment.", isError = true))
+                    }
+                }
+            )
+        }
+    }
+
+    fun suspendEnrollment(enrollmentId: Int) {
+        val currentUser = _uiState.value.user ?: return
+        viewModelScope.launch {
+            repo.setEnrollmentStatus(currentUser, enrollmentId, EnrollmentStatus.PENDING_PAYMENT).fold(
+                onSuccess = {
+                    _uiState.update { it.copy(notice = NoticeBanner("Enrollment moved back to pending.")) }
+                    refreshPortalData()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(notice = NoticeBanner(err.message ?: "Unable to update enrollment.", isError = true))
+                    }
+                }
+            )
+        }
+    }
+
+    fun removeEnrollment(enrollmentId: Int) {
+        val currentUser = _uiState.value.user ?: return
+        viewModelScope.launch {
+            repo.removeEnrollment(currentUser, enrollmentId).fold(
+                onSuccess = {
+                    _uiState.update { it.copy(notice = NoticeBanner("Student enrollment removed.")) }
+                    refreshPortalData()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(notice = NoticeBanner(err.message ?: "Unable to remove enrollment.", isError = true))
+                    }
+                }
+            )
+        }
+    }
+
+    fun removeStudent(userId: Int) {
+        val currentUser = _uiState.value.user ?: return
+        viewModelScope.launch {
+            repo.removeStudent(currentUser, userId).fold(
+                onSuccess = {
+                    _uiState.update { it.copy(notice = NoticeBanner("Account and related records removed.")) }
+                    refreshPortalData()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(notice = NoticeBanner(err.message ?: "Unable to remove account.", isError = true))
                     }
                 }
             )

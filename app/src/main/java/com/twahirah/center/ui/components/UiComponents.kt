@@ -77,6 +77,10 @@ fun courseImageRes(imageKey: String): Int = when (imageKey) {
     "arabic" -> R.drawable.img_course_arabic
     "fiqh" -> R.drawable.img_course_fiqh
     "seerah" -> R.drawable.img_course_seerah
+    "swalah" -> R.drawable.img_course_swalah
+    "hadith" -> R.drawable.img_course_hadith
+    "duaa" -> R.drawable.img_course_duaa
+    "english" -> R.drawable.img_course_english
     else -> R.drawable.img_hero_courtyard
 }
 

@@ -18,6 +18,11 @@ object Formatters {
         return "UGX ${ugxFormat.format(amount)}"
     }
 
+    fun formatUgxMonthly(amount: Int): String {
+        if (amount <= 0) return "Open Access"
+        return "UGX ${ugxFormat.format(amount)}/mo"
+    }
+
     fun formatDate(isoOrDate: String): String {
         val output = SimpleDateFormat("d MMM yyyy", Locale.UK)
         val trimmed = isoOrDate.trim()

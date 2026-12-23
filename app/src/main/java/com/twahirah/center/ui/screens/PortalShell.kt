@@ -31,13 +31,16 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.HowToReg
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.VideoCall
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,6 +80,9 @@ import com.twahirah.center.ui.theme.Hairline
 import com.twahirah.center.ui.theme.IbmPlexMonoFamily
 import com.twahirah.center.ui.theme.Ink
 import com.twahirah.center.ui.theme.InkMuted
+import com.twahirah.center.ui.theme.OrangeBorder
+import com.twahirah.center.ui.theme.OrangeDeep
+import com.twahirah.center.ui.theme.OrangeWash
 import com.twahirah.center.ui.theme.SurfaceWhite
 import kotlinx.coroutines.launch
 
@@ -101,24 +107,45 @@ fun PortalShell(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    val mainItems = listOf(
-        DrawerNavItem(NavRoute.DASHBOARD, "Dashboard", Icons.Outlined.Dashboard),
-        DrawerNavItem(NavRoute.COURSES, "All Courses", Icons.Outlined.LocalLibrary),
-        DrawerNavItem(NavRoute.ATTENDANCE, "Attendance", Icons.Outlined.CalendarToday),
-        DrawerNavItem(NavRoute.PAYMENTS, "Mobile Money", Icons.Outlined.AccountBalanceWallet),
-        DrawerNavItem(NavRoute.FEEDBACK, "Teacher Feedback", Icons.Outlined.Forum)
-    )
+    val mainItems = when (user.role) {
+        Role.ADMIN -> listOf(
+            DrawerNavItem(NavRoute.DASHBOARD, "Admin Dashboard", Icons.Outlined.Dashboard),
+            DrawerNavItem(NavRoute.ADMIN_ENROLLMENTS, "Approve Students", Icons.Outlined.HowToReg),
+            DrawerNavItem(NavRoute.ADMIN_PAYMENTS, "Verify MoMo", Icons.Outlined.VerifiedUser),
+            DrawerNavItem(NavRoute.ATTENDANCE, "Student Attendance", Icons.Outlined.CalendarToday),
+            DrawerNavItem(NavRoute.LIVE_CLASSES, "Live Study & Chat", Icons.Outlined.VideoCall),
+            DrawerNavItem(NavRoute.ISLAMIC_TOOLS, "Islamic Tools", Icons.Outlined.Explore),
+            DrawerNavItem(NavRoute.ADMIN_USERS, "Accounts & Teachers", Icons.Outlined.Group)
+        )
+        Role.TEACHER -> listOf(
+            DrawerNavItem(NavRoute.DASHBOARD, "Teacher Dashboard", Icons.Outlined.Dashboard),
+            DrawerNavItem(NavRoute.LIVE_CLASSES, "Live Study & Chat", Icons.Outlined.VideoCall),
+            DrawerNavItem(NavRoute.ATTENDANCE, "Student Attendance", Icons.Outlined.CalendarToday),
+            DrawerNavItem(NavRoute.ADMIN_ADD_LESSON, "Add Lesson", Icons.Outlined.NoteAdd),
+            DrawerNavItem(NavRoute.ISLAMIC_TOOLS, "Islamic Tools", Icons.Outlined.Explore),
+            DrawerNavItem(NavRoute.FEEDBACK, "Student Questions", Icons.Outlined.Forum)
+        )
+        Role.STUDENT -> listOf(
+            DrawerNavItem(NavRoute.DASHBOARD, "Dashboard", Icons.Outlined.Dashboard),
+            DrawerNavItem(NavRoute.ISLAMIC_TOOLS, "Islamic Tools", Icons.Outlined.Explore),
+            DrawerNavItem(NavRoute.LIVE_CLASSES, "Live Study & Chat", Icons.Outlined.VideoCall),
+            DrawerNavItem(NavRoute.COURSES, "All Courses", Icons.Outlined.LocalLibrary),
+            DrawerNavItem(NavRoute.PAYMENTS, "Payments", Icons.Outlined.AccountBalanceWallet),
+            DrawerNavItem(NavRoute.ATTENDANCE, "Attendance", Icons.Outlined.CalendarToday),
+            DrawerNavItem(NavRoute.FEEDBACK, "Teacher Feedback", Icons.Outlined.Forum)
+        )
+    }
 
-    val staffItems = buildList {
-        if (user.role == Role.ADMIN) {
-            add(DrawerNavItem(NavRoute.ADMIN_PAYMENTS, "Verify MoMo", Icons.Outlined.VerifiedUser))
-        }
-        if (user.role == Role.ADMIN || user.role == Role.TEACHER) {
-            add(DrawerNavItem(NavRoute.ADMIN_ADD_LESSON, "Add Lesson", Icons.Outlined.NoteAdd))
-        }
-        if (user.role == Role.ADMIN) {
-            add(DrawerNavItem(NavRoute.ADMIN_USERS, "Accounts", Icons.Outlined.Group))
-        }
+    val staffItems = when (user.role) {
+        Role.ADMIN -> listOf(
+            DrawerNavItem(NavRoute.ADMIN_ADD_LESSON, "Add Lesson", Icons.Outlined.NoteAdd),
+            DrawerNavItem(NavRoute.FEEDBACK, "Student Questions", Icons.Outlined.Forum),
+            DrawerNavItem(NavRoute.COURSES, "Course Catalog", Icons.Outlined.LocalLibrary)
+        )
+        Role.TEACHER -> listOf(
+            DrawerNavItem(NavRoute.COURSES, "Course Catalog", Icons.Outlined.LocalLibrary)
+        )
+        Role.STUDENT -> emptyList()
     }
 
     val sidebarContent: @Composable (showClose: Boolean) -> Unit = { showClose ->
@@ -254,13 +281,28 @@ fun PortalShell(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = user.studentCode,
-                                fontFamily = IbmPlexMonoFamily,
-                                fontSize = 11.sp,
-                                color = InkMuted,
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (user.role == Role.ADMIN || user.role == Role.TEACHER) OrangeWash else EmeraldWash,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (user.role == Role.ADMIN || user.role == Role.TEACHER) OrangeBorder else Hairline
+                                ),
                                 modifier = Modifier.padding(end = 10.dp)
-                            )
+                            ) {
+                                Text(
+                                    text = when (user.role) {
+                                        Role.ADMIN -> "ADMIN"
+                                        Role.TEACHER -> "TEACHER"
+                                        Role.STUDENT -> user.studentCode
+                                    },
+                                    fontFamily = IbmPlexMonoFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.sp,
+                                    color = if (user.role == Role.ADMIN || user.role == Role.TEACHER) OrangeDeep else EmeraldBrand,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
 
@@ -298,16 +340,37 @@ fun PortalShell(
                             tonalElevation = 0.dp,
                             modifier = Modifier.navigationBarsPadding()
                         ) {
-                            mainItems.take(4).forEach { item ->
+                            val bottomBarItems = when (user.role) {
+                                Role.ADMIN -> listOf(
+                                    DrawerNavItem(NavRoute.DASHBOARD, "Home", Icons.Outlined.Dashboard),
+                                    DrawerNavItem(NavRoute.ADMIN_ENROLLMENTS, "Approve", Icons.Outlined.HowToReg),
+                                    DrawerNavItem(NavRoute.ADMIN_PAYMENTS, "Verify", Icons.Outlined.VerifiedUser),
+                                    DrawerNavItem(NavRoute.LIVE_CLASSES, "Live", Icons.Outlined.VideoCall)
+                                )
+                                Role.TEACHER -> listOf(
+                                    DrawerNavItem(NavRoute.DASHBOARD, "Home", Icons.Outlined.Dashboard),
+                                    DrawerNavItem(NavRoute.LIVE_CLASSES, "Live", Icons.Outlined.VideoCall),
+                                    DrawerNavItem(NavRoute.ATTENDANCE, "Attend", Icons.Outlined.CalendarToday),
+                                    DrawerNavItem(NavRoute.ADMIN_ADD_LESSON, "Lesson", Icons.Outlined.NoteAdd)
+                                )
+                                Role.STUDENT -> listOf(
+                                    DrawerNavItem(NavRoute.DASHBOARD, "Home", Icons.Outlined.Dashboard),
+                                    DrawerNavItem(NavRoute.LIVE_CLASSES, "Live", Icons.Outlined.VideoCall),
+                                    DrawerNavItem(NavRoute.ISLAMIC_TOOLS, "Tools", Icons.Outlined.Explore),
+                                    DrawerNavItem(NavRoute.COURSES, "Courses", Icons.Outlined.LocalLibrary)
+                                )
+                            }
+                            bottomBarItems.forEach { item ->
+                                val isToolSubroute = activeRoute == NavRoute.PRAYER_TIMES ||
+                                    activeRoute == NavRoute.QURAN ||
+                                    activeRoute == NavRoute.QIBLA ||
+                                    activeRoute == NavRoute.ISLAMIC_CALENDAR ||
+                                    activeRoute == NavRoute.DUAS
                                 val selected = activeRoute == item.route ||
-                                    (activeRoute == NavRoute.CLASSROOM && item.route == NavRoute.DASHBOARD)
-                                val shortLabel = when (item.route) {
-                                    NavRoute.DASHBOARD -> "Home"
-                                    NavRoute.COURSES -> "Courses"
-                                    NavRoute.ATTENDANCE -> "Attend"
-                                    NavRoute.PAYMENTS -> "MoMo"
-                                    else -> item.label
-                                }
+                                    (activeRoute == NavRoute.CLASSROOM && item.route == NavRoute.DASHBOARD) ||
+                                    (activeRoute == NavRoute.STUDY_ROOM && item.route == NavRoute.LIVE_CLASSES) ||
+                                    (isToolSubroute && item.route == NavRoute.ISLAMIC_TOOLS)
+                                val shortLabel = item.label
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { onNavigate(item.route) },

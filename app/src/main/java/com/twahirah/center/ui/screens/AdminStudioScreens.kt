@@ -13,11 +13,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -27,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +61,7 @@ import com.twahirah.center.ui.theme.Hairline
 import com.twahirah.center.ui.theme.IbmPlexMonoFamily
 import com.twahirah.center.ui.theme.Ink
 import com.twahirah.center.ui.theme.InkMuted
+import com.twahirah.center.util.ExternalLinks
 import com.twahirah.center.util.Formatters
 
 @Composable
@@ -370,13 +377,37 @@ fun AdminUsersScreen(
         password: String,
         role: Role,
         onSuccess: () -> Unit
-    ) -> Unit
+    ) -> Unit,
+    onRemoveUser: (Int) -> Unit
 ) {
+    val context = LocalContext.current
     var fullName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(Role.TEACHER) }
+    var confirmRemoveUser by remember { mutableStateOf<UserProfile?>(null) }
+
+    confirmRemoveUser?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmRemoveUser = null },
+            title = { Text("Remove Account") },
+            text = { Text("Remove ${target.fullName} (${target.role.label}) and all of their enrollments, attendance, payments, and feedback?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemoveUser(target.id)
+                    confirmRemoveUser = null
+                }) {
+                    Text("Remove", color = ErrorAccent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveUser = null }) {
+                    Text("Cancel", color = InkMuted)
+                }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -488,7 +519,7 @@ fun AdminUsersScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -499,21 +530,45 @@ fun AdminUsersScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = InkMuted
                                 )
+                                Text(
+                                    text = "${u.studentCode} · ${u.enrollmentCount} enrolled",
+                                    fontFamily = IbmPlexMonoFamily,
+                                    fontSize = 11.sp,
+                                    color = InkMuted
+                                )
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = u.studentCode,
-                                    fontFamily = IbmPlexMonoFamily,
-                                    fontSize = 11.sp,
-                                    color = InkMuted
-                                )
-                                Text(
-                                    text = "${u.enrollmentCount} enrolled",
-                                    fontFamily = IbmPlexMonoFamily,
-                                    fontSize = 11.sp,
-                                    color = InkMuted
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (ExternalLinks.normalizeForWhatsApp(u.phoneNumber).length >= 9) {
+                                    IconButton(
+                                        onClick = {
+                                            ExternalLinks.openWhatsAppChat(
+                                                context,
+                                                u.phoneNumber,
+                                                "Assalamu Alaikum ${u.fullName}, message from Twahirah Islamic Center."
+                                            )
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Chat,
+                                            contentDescription = "Message on WhatsApp",
+                                            tint = com.twahirah.center.ui.theme.EmeraldBrand,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (u.role != Role.ADMIN) {
+                                    IconButton(
+                                        onClick = { confirmRemoveUser = u },
+                                        modifier = Modifier.testTag("remove_user_${u.id}_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Remove account",
+                                            tint = ErrorAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                         if (idx < users.lastIndex) HorizontalDivider(color = Hairline)

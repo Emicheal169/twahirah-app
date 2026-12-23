@@ -2,30 +2,39 @@ package com.twahirah.center.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val EmeraldBrand = Color(0xFF0F6B4E)
-val EmeraldHover = Color(0xFF0B543D)
-val EmeraldWash = Color(0xFFEDF5F1)
-val EmeraldWashPressed = Color(0xFFDFECE6)
-val EmeraldBorder = Color(0xFFCFE2D8)
-val EmeraldBannerDark = Color(0xFF0C2E23)
-val EmeraldHeroOverlay = Color(0xFF0D1A15)
+// Primary: Vibrant Islamic Green
+val EmeraldBrand = Color(0xFF0A7D4F)
+val EmeraldHover = Color(0xFF075F3B)
+val EmeraldWash = Color(0xFFEAF6F0)
+val EmeraldWashPressed = Color(0xFFD8EDE2)
+val EmeraldBorder = Color(0xFFBFE0CF)
+val EmeraldBannerDark = Color(0xFF083524)
+val EmeraldHeroOverlay = Color(0xFF0A241A)
 
-val GoldAccent = Color(0xFF9E7428)
-val GoldWash = Color(0xFFFBF6EC)
+// Secondary: Warm Saffron Orange
+val OrangeBrand = Color(0xFFDF6A00)
+val OrangeDeep = Color(0xFFC25400)
+val OrangeWash = Color(0xFFFFF3E6)
+val OrangeBorder = Color(0xFFFFD4A8)
 
-val CanvasBg = Color(0xFFF6F7F4)
+// Keep semantic aliases mapped directly to our Orange secondary palette
+val GoldAccent = OrangeDeep
+val GoldWash = OrangeWash
+
+// Clean neutral canvas & ink tokens
+val CanvasBg = Color(0xFFF6F8F5)
 val SurfaceWhite = Color(0xFFFFFFFF)
-val SurfaceMuted = Color(0xFFF2F4F1)
-val SurfaceSegment = Color(0xFFEAEFEA)
-val SurfaceHover = Color(0xFFF9FAF8)
-val Hairline = Color(0xFFE1E6E0)
-val InputBorder = Color(0xFFCFD7D1)
+val SurfaceMuted = Color(0xFFF1F5F2)
+val SurfaceSegment = Color(0xFFE6EFEA)
+val SurfaceHover = Color(0xFFF8FBF9)
+val Hairline = Color(0xFFDDE5DF)
+val InputBorder = Color(0xFFC9D5CE)
 
-val Ink = Color(0xFF14201C)
-val InkBody = Color(0xFF35443E)
-val InkMuted = Color(0xFF50615A)
-val InkSubtle = Color(0xFF87948E)
-val CircleMuted = Color(0xFFB6C0BA)
+val Ink = Color(0xFF10211A)
+val InkBody = Color(0xFF2E4038)
+val InkMuted = Color(0xFF4F6259)
+val InkSubtle = Color(0xFF7D8F86)
+val CircleMuted = Color(0xFFB2C0B8)
 
 val ErrorText = Color(0xFF8F2424)
 val ErrorAccent = Color(0xFF9A2B2B)

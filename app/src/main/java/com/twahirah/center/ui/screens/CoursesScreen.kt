@@ -59,10 +59,8 @@ import com.twahirah.center.util.Formatters
 
 private val COURSE_CATEGORIES = listOf(
     "All",
-    "Quran & Tajweed",
-    "Arabic Language",
-    "Fiqh & Aqeedah",
-    "Seerah & History"
+    "Zoom Programme",
+    "WhatsApp Programme"
 )
 
 @Composable
@@ -97,7 +95,7 @@ fun CoursesScreen(
         item {
             PageHeader(
                 title = "Course Catalog",
-                subtitle = "Enroll in structured courses with live sessions, guided audio/video lessons, and Arabic study notes."
+                subtitle = "Zoom programmes (UGX 70,000/mo) and WhatsApp programmes (UGX 40,000/mo). Certificate awarded upon completion."
             )
         }
 
@@ -209,6 +207,13 @@ fun CoursesScreen(
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = Ink
                         )
+                        if (course.id == 8) {
+                            Text(
+                                text = "Swalah frequency options: 2 days/wk UGX 70,000 · 3 days/wk UGX 100,000 · 5 days/wk UGX 150,000",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EmeraldBrand
+                            )
+                        }
                         HorizontalDivider(color = Hairline)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -216,7 +221,7 @@ fun CoursesScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = Formatters.formatUgx(course.feeUgx),
+                                text = Formatters.formatUgxMonthly(course.feeUgx),
                                 fontFamily = IbmPlexMonoFamily,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
@@ -259,6 +264,45 @@ fun CoursesScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            PortalCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Registration & Official Contacts",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Ink
+                    )
+                    Text(
+                        text = "• One-time compulsory registration fee upon enrolment (confirm exact amount with administration).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                    Text(
+                        text = "• Students may enrol in multiple courses. Fees are paid monthly.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                    Text(
+                        text = "• Certificate awarded upon successful completion.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                    HorizontalDivider(color = Hairline, modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = "WhatsApp: +256 773 194482 · Tel: +256 708 384604",
+                        fontFamily = IbmPlexMonoFamily,
+                        fontSize = 11.sp,
+                        color = Ink
+                    )
+                    Text(
+                        text = "twahirahislamiccenter.com · Plot 716, Gayaza–Kijabijjo, Wakiso District",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
                 }
             }
         }

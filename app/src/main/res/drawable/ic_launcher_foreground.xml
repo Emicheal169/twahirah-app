@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_twahirah_foreground"
+        android:drawable="@drawable/ic_twahirah_logo"
         android:gravity="center" />
 </layer-list>

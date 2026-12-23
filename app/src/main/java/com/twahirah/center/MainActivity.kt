@@ -22,9 +22,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.twahirah.center.model.EnrollmentStatus
 import com.twahirah.center.model.NavRoute
+import com.twahirah.center.model.PaymentStatus
 import com.twahirah.center.ui.PortalViewModel
 import com.twahirah.center.ui.screens.AddLessonScreen
+import com.twahirah.center.ui.screens.AdminEnrollmentsScreen
 import com.twahirah.center.ui.screens.AdminPaymentsScreen
 import com.twahirah.center.ui.screens.AdminUsersScreen
 import com.twahirah.center.ui.screens.AttendanceScreen
@@ -32,9 +35,17 @@ import com.twahirah.center.ui.screens.AuthScreen
 import com.twahirah.center.ui.screens.ClassroomScreen
 import com.twahirah.center.ui.screens.CoursesScreen
 import com.twahirah.center.ui.screens.DashboardScreen
+import com.twahirah.center.ui.screens.DuasScreen
 import com.twahirah.center.ui.screens.FeedbackScreen
+import com.twahirah.center.ui.screens.InAppStudyRoomScreen
+import com.twahirah.center.ui.screens.IslamicCalendarScreen
+import com.twahirah.center.ui.screens.IslamicToolsScreen
+import com.twahirah.center.ui.screens.LiveStudyScreen
 import com.twahirah.center.ui.screens.PaymentsScreen
 import com.twahirah.center.ui.screens.PortalShell
+import com.twahirah.center.ui.screens.PrayerTimesScreen
+import com.twahirah.center.ui.screens.QiblaFinderScreen
+import com.twahirah.center.ui.screens.QuranReaderScreen
 import com.twahirah.center.ui.theme.CanvasBg
 import com.twahirah.center.ui.theme.EmeraldBrand
 import com.twahirah.center.ui.theme.InkMuted
@@ -83,7 +94,12 @@ class MainActivity : ComponentActivity() {
                         courses = state.courses,
                         busy = state.authBusy,
                         error = state.authError,
+                        shouldAttemptAutoSignIn = state.shouldAttemptAutoSignIn,
+                        onMarkAutoSignInAttempted = vm::markAutoSignInAttempted,
                         onClearError = vm::clearAuthError,
+                        onSetBusy = vm::setAuthBusy,
+                        onSetError = vm::setAuthError,
+                        onGoogleAuthSuccess = vm::signInWithGoogle,
                         onLogin = vm::login,
                         onRegister = vm::register,
                         onClaimAdmin = vm::claimAdmin
@@ -91,7 +107,10 @@ class MainActivity : ComponentActivity() {
                     return@TwahirahTheme
                 }
 
-                if (state.route != NavRoute.DASHBOARD && state.route != NavRoute.CLASSROOM) {
+                if (state.route != NavRoute.DASHBOARD &&
+                    state.route != NavRoute.CLASSROOM &&
+                    state.route != NavRoute.STUDY_ROOM
+                ) {
                     BackHandler { vm.navigateBack() }
                 }
 
@@ -111,6 +130,12 @@ class MainActivity : ComponentActivity() {
                             enrollments = state.enrollments,
                             announcements = state.announcements,
                             attendanceSummary = state.attendanceSummary,
+                            pendingEnrollmentsCount = state.adminEnrollments.count { it.status == EnrollmentStatus.PENDING_PAYMENT },
+                            pendingPaymentsCount = state.adminPayments.count { it.status == PaymentStatus.PENDING },
+                            activeEnrollmentsCount = state.adminEnrollments.count { it.status == EnrollmentStatus.ACTIVE },
+                            teachersCount = state.teacherActivity.size,
+                            studentAttendance = state.recentStaffAttendance,
+                            teachers = state.teacherActivity,
                             onNavigate = vm::navigate,
                             onOpenClassroom = vm::openClassroom,
                             onPostAnnouncement = vm::postAnnouncement
@@ -122,6 +147,37 @@ class MainActivity : ComponentActivity() {
                             onOpenClassroom = vm::openClassroom,
                             onGoToPayments = vm::goToPayments
                         )
+                        NavRoute.LIVE_CLASSES -> LiveStudyScreen(
+                            user = currentUser,
+                            courses = state.courses,
+                            sessions = state.liveSessions,
+                            onAddSession = vm::addLiveSession,
+                            onDeleteSession = vm::deleteLiveSession,
+                            onOpenStudyRoom = vm::openStudyRoom,
+                            onGoToPayments = vm::goToPayments
+                        )
+                        NavRoute.STUDY_ROOM -> {
+                            val session = state.activeStudySession
+                            if (session != null) {
+                                InAppStudyRoomScreen(
+                                    user = currentUser,
+                                    session = session,
+                                    messages = state.studyMessages,
+                                    onBack = { vm.navigate(NavRoute.LIVE_CLASSES) },
+                                    onSendMessage = vm::sendStudyMessage
+                                )
+                            } else {
+                                LiveStudyScreen(
+                                    user = currentUser,
+                                    courses = state.courses,
+                                    sessions = state.liveSessions,
+                                    onAddSession = vm::addLiveSession,
+                                    onDeleteSession = vm::deleteLiveSession,
+                                    onOpenStudyRoom = vm::openStudyRoom,
+                                    onGoToPayments = vm::goToPayments
+                                )
+                            }
+                        }
                         NavRoute.CLASSROOM -> ClassroomScreen(
                             curriculum = state.curriculum,
                             loading = state.curriculumLoading,
@@ -151,6 +207,21 @@ class MainActivity : ComponentActivity() {
                             onSubmitFeedback = vm::submitFeedback,
                             onReplyFeedback = vm::replyFeedback
                         )
+                        NavRoute.ISLAMIC_TOOLS -> IslamicToolsScreen(
+                            onNavigate = vm::navigate
+                        )
+                        NavRoute.PRAYER_TIMES -> PrayerTimesScreen()
+                        NavRoute.QURAN -> QuranReaderScreen()
+                        NavRoute.QIBLA -> QiblaFinderScreen()
+                        NavRoute.ISLAMIC_CALENDAR -> IslamicCalendarScreen()
+                        NavRoute.DUAS -> DuasScreen()
+                        NavRoute.ADMIN_ENROLLMENTS -> AdminEnrollmentsScreen(
+                            enrollments = state.adminEnrollments,
+                            teachers = state.teacherActivity,
+                            onApproveEnrollment = vm::approveEnrollment,
+                            onSuspendEnrollment = vm::suspendEnrollment,
+                            onRemoveEnrollment = vm::removeEnrollment
+                        )
                         NavRoute.ADMIN_PAYMENTS -> AdminPaymentsScreen(
                             payments = state.adminPayments,
                             onDecision = vm::verifyPayment
@@ -161,7 +232,8 @@ class MainActivity : ComponentActivity() {
                         )
                         NavRoute.ADMIN_USERS -> AdminUsersScreen(
                             users = state.allUsers,
-                            onCreateUser = vm::createUser
+                            onCreateUser = vm::createUser,
+                            onRemoveUser = vm::removeStudent
                         )
                     }
                 }

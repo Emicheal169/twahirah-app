@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,15 +48,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -68,8 +72,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
 import com.twahirah.center.R
+import com.twahirah.center.auth.GoogleAuthResult
+import com.twahirah.center.auth.attemptAutoGoogleSignIn
+import com.twahirah.center.auth.onGoogleSignInClicked
 import com.twahirah.center.model.Course
+import com.twahirah.center.model.Role
 import com.twahirah.center.model.SetupStatus
 import com.twahirah.center.ui.NoticeBanner
 import com.twahirah.center.ui.components.CourseThumbnail
@@ -101,11 +110,34 @@ fun AuthScreen(
     courses: List<Course>,
     busy: Boolean,
     error: String?,
+    shouldAttemptAutoSignIn: Boolean,
+    onMarkAutoSignInAttempted: () -> Unit,
     onClearError: () -> Unit,
-    onLogin: (identifier: String, password: String) -> Unit,
+    onSetBusy: (Boolean) -> Unit,
+    onSetError: (String?) -> Unit,
+    onGoogleAuthSuccess: (GoogleAuthResult, Role) -> Unit,
+    onLogin: (identifier: String, password: String, expectedRole: Role) -> Unit,
     onRegister: (fullName: String, phone: String, email: String, password: String) -> Unit,
     onClaimAdmin: (fullName: String, phone: String, email: String, password: String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var selectedRole by remember { mutableStateOf(Role.STUDENT) }
+
+    LaunchedEffect(shouldAttemptAutoSignIn) {
+        if (shouldAttemptAutoSignIn) {
+            onMarkAutoSignInAttempted()
+            attemptAutoGoogleSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                scope = scope,
+                onAuthSuccess = { res -> onGoogleAuthSuccess(res, Role.STUDENT) },
+                onUnauthenticated = {}
+            )
+        }
+    }
+
     var tab by remember { mutableStateOf(AuthTab.LOGIN) }
     var showCatalog by remember { mutableStateOf(false) }
 
@@ -193,7 +225,11 @@ fun AuthScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = when (tab) {
-                            AuthTab.LOGIN -> "Student Learning Portal"
+                            AuthTab.LOGIN -> when (selectedRole) {
+                                Role.STUDENT -> "Student Learning Portal"
+                                Role.TEACHER -> "Teacher Sign In"
+                                Role.ADMIN -> "Administrator Sign In"
+                            }
                             AuthTab.REGISTER -> "Student Registration"
                             AuthTab.ADMIN_SETUP -> "Initial Admin Setup"
                         },
@@ -202,7 +238,11 @@ fun AuthScreen(
                     )
                     Text(
                         text = when (tab) {
-                            AuthTab.LOGIN -> "Sign in with your phone number or email address to continue your studies."
+                            AuthTab.LOGIN -> when (selectedRole) {
+                                Role.STUDENT -> "Sign in with Google, your phone number, or email to continue your studies."
+                                Role.TEACHER -> "Sign in with your assigned Teacher account to lead live classes and mark attendance."
+                                Role.ADMIN -> "Authorized center administrators sign in with Google or admin passcode."
+                            }
                             AuthTab.REGISTER -> "Create your student account to receive your Student ID and start learning."
                             AuthTab.ADMIN_SETUP -> "Set up the first administrator account for Twahirah Islamic Center."
                         },
@@ -211,28 +251,94 @@ fun AuthScreen(
                     )
                 }
 
-                val tabs = buildList {
-                    add(AuthTab.LOGIN to "Sign In")
-                    add(AuthTab.REGISTER to "Register")
-                    if (setupStatus.adminSetupRequired) {
-                        add(AuthTab.ADMIN_SETUP to "Admin")
+                // Role selector before signing in
+                if (tab != AuthTab.ADMIN_SETUP) {
+                    val roleOptions = listOf(Role.STUDENT, Role.TEACHER, Role.ADMIN)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Sign in as",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = InkMuted
+                        )
+                        SegmentedControl(
+                            options = roleOptions.map { it.label },
+                            selectedIndex = roleOptions.indexOf(selectedRole).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                selectedRole = roleOptions[idx]
+                                if (selectedRole != Role.STUDENT && tab == AuthTab.REGISTER) {
+                                    tab = AuthTab.LOGIN
+                                }
+                                onClearError()
+                            }
+                        )
                     }
                 }
-                val selectedIdx = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
-                SegmentedControl(
-                    options = tabs.map { it.second },
-                    selectedIndex = selectedIdx,
-                    onSelect = { idx ->
-                        tab = tabs[idx].first
-                        onClearError()
+
+                val tabs = buildList {
+                    add(AuthTab.LOGIN to "Sign In")
+                    if (selectedRole == Role.STUDENT) {
+                        add(AuthTab.REGISTER to "Register")
                     }
-                )
+                    if (setupStatus.adminSetupRequired) {
+                        add(AuthTab.ADMIN_SETUP to "Setup")
+                    }
+                }
+                if (tabs.size > 1) {
+                    val selectedIdx = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
+                    SegmentedControl(
+                        options = tabs.map { it.second },
+                        selectedIndex = selectedIdx,
+                        onSelect = { idx ->
+                            tab = tabs[idx].first
+                            onClearError()
+                        }
+                    )
+                }
 
                 if (error != null) {
                     NoticeBannerView(
                         notice = NoticeBanner(error, isError = true),
                         onDismiss = onClearError
                     )
+                }
+
+                if (tab == AuthTab.LOGIN || tab == AuthTab.REGISTER) {
+                    GoogleSignInButton(
+                        text = if (tab == AuthTab.LOGIN) "Continue with Google" else "Sign up with Google",
+                        loading = busy,
+                        enabled = !busy,
+                        onClick = {
+                            onClearError()
+                            onSetBusy(true)
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onAuthSuccess = { result ->
+                                    onGoogleAuthSuccess(result, selectedRole)
+                                },
+                                onAuthError = { msg ->
+                                    onSetError(msg)
+                                },
+                                onAuthCancelled = {
+                                    onSetBusy(false)
+                                }
+                            )
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = Hairline)
+                        Text(
+                            text = if (tab == AuthTab.LOGIN) "or sign in with phone or email" else "or register with phone",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkMuted
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = Hairline)
+                    }
                 }
 
                 if (tab == AuthTab.LOGIN) {
@@ -266,9 +372,9 @@ fun AuthScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         EmeraldPrimaryButton(
-                            text = if (busy) "Signing in..." else "Sign In",
+                            text = if (busy) "Signing in..." else "Sign In as ${selectedRole.label}",
                             enabled = !busy,
-                            onClick = { onLogin(identifier, password) },
+                            onClick = { onLogin(identifier, password, selectedRole) },
                             modifier = Modifier.fillMaxWidth(),
                             testTag = "login_submit_button"
                         )
@@ -416,6 +522,54 @@ fun AuthScreen(
 }
 
 @Composable
+private fun GoogleSignInButton(
+    text: String,
+    loading: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        color = SurfaceWhite,
+        border = BorderStroke(1.dp, Hairline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .testTag("google_sign_in_button")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = EmeraldBrand
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_google_logo),
+                    contentDescription = "Google logo",
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = if (loading) "Connecting to Google..." else text,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = Ink
+            )
+        }
+    }
+}
+
+@Composable
 private fun AuthHeroCard(
     courseCount: Int,
     compact: Boolean,
@@ -505,7 +659,7 @@ private fun AuthHeroCard(
                         )
                     }
                     Text(
-                        text = "$courseCount Active Courses · MTN MoMo & Airtel Money · Kampala, Uganda",
+                        text = "$courseCount Programmes · Zoom & WhatsApp · Wakiso, Uganda",
                         fontFamily = IbmPlexMonoFamily,
                         fontSize = 11.sp,
                         color = SurfaceWhite.copy(alpha = 0.82f)
@@ -623,7 +777,7 @@ private fun PublicCatalogScreen(
                                     color = Ink
                                 )
                                 Text(
-                                    text = Formatters.formatUgx(course.feeUgx),
+                                    text = Formatters.formatUgxMonthly(course.feeUgx),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium

@@ -4,7 +4,11 @@
     <string name="portal_subtitle">Student Learning Portal</string>
     <string name="auth_arabic_quote">طَلَبُ الْعِلْمِ فَرِيضَةٌ عَلَىٰ كُلِّ مُسْلِمٍ</string>
     <string name="auth_hero_title">A calm home for sacred knowledge and steady study</string>
-    <string name="auth_hero_body">Access your Quran &amp; Tajweed, Arabic, Fiqh, and Seerah classrooms, track session attendance, exchange feedback with teachers, and keep official Mobile Money receipts in one place.</string>
-    <string name="mtn_momo_channel">MTN MoMo: +256 772 000 112 (Twahirah Center)</string>
-    <string name="airtel_money_channel">Airtel Money: +256 752 000 112 (Twahirah Center)</string>
+    <string name="auth_hero_body">Access your Zoom and WhatsApp programmes—including Qur\'an recitation, Tajweed, Hifdh, Arabic, Hadith, Swalah, Duaa, Tafseer, and English—track attendance, exchange feedback with teachers, and keep official payment receipts in one place.</string>
+    <string name="mtn_momo_channel">MTN Mobile Money (MoMo Pay) · +256 773 194482</string>
+    <string name="airtel_money_channel">Airtel Money · +256 708 384604</string>
+    <string name="center_website">twahirahislamiccenter.com</string>
+    <string name="center_whatsapp">+256 773 194482</string>
+    <string name="center_phone">+256 708 384604</string>
+    <string name="center_location">Plot 716, Gayaza–Kijabijjo, Wakiso District</string>
 </resources>

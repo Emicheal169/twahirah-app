@@ -54,13 +54,33 @@ enum class EnrollmentStatus(val wire: String) {
     }
 }
 
+enum class LivePlatform(val wire: String, val label: String) {
+    IN_APP_LIVE("in_app_live", "In-App Live"),
+    ZOOM("zoom", "Zoom Live"),
+    WHATSAPP("whatsapp", "In-App Study Chat");
+
+    companion object {
+        fun fromWire(raw: String): LivePlatform =
+            entries.firstOrNull { it.wire == raw } ?: IN_APP_LIVE
+    }
+}
+
 enum class NavRoute(val title: String) {
     DASHBOARD("Dashboard"),
     COURSES("All Courses"),
+    LIVE_CLASSES("Live Study"),
+    STUDY_ROOM("Study Room"),
     CLASSROOM("Classroom"),
     ATTENDANCE("Attendance"),
     PAYMENTS("Mobile Money"),
     FEEDBACK("Teacher Feedback"),
+    ISLAMIC_TOOLS("Islamic Tools"),
+    PRAYER_TIMES("Prayer Times"),
+    QURAN("Holy Quran"),
+    QIBLA("Qibla Finder"),
+    ISLAMIC_CALENDAR("Islamic Calendar"),
+    DUAS("Daily Duas"),
+    ADMIN_ENROLLMENTS("Enrollments"),
     ADMIN_PAYMENTS("Verify MoMo"),
     ADMIN_ADD_LESSON("Add Lesson"),
     ADMIN_USERS("Accounts")
@@ -319,4 +339,77 @@ data class CurriculumPayload(
     val enrollmentStatus: EnrollmentStatus?,
     val hasFullAccess: Boolean,
     val lessons: List<Lesson>
+)
+
+data class LiveSessionRecord(
+    val id: Int,
+    val courseId: Int,
+    val title: String,
+    val platform: LivePlatform,
+    val teacherName: String,
+    val scheduleLabel: String,
+    val meetingUrl: String,
+    val notes: String?,
+    val createdBy: Int,
+    val createdAt: String
+)
+
+data class LiveSessionItem(
+    val id: Int,
+    val courseId: Int,
+    val courseTitle: String,
+    val title: String,
+    val platform: LivePlatform,
+    val teacherName: String,
+    val scheduleLabel: String,
+    val meetingUrl: String,
+    val notes: String?,
+    val hasAccess: Boolean,
+    val createdAt: String
+)
+
+data class AdminEnrollmentItem(
+    val enrollmentId: Int,
+    val studentId: Int,
+    val studentName: String,
+    val studentCode: String,
+    val studentPhone: String,
+    val studentEmail: String?,
+    val courseId: Int,
+    val courseTitle: String,
+    val courseCategory: String,
+    val status: EnrollmentStatus,
+    val completedLessons: Int,
+    val totalLessons: Int,
+    val progressPct: Int,
+    val attendanceCount: Int,
+    val hasVerifiedPayment: Boolean,
+    val hasPendingPayment: Boolean,
+    val enrolledAt: String
+)
+
+data class TeacherActivityItem(
+    val teacherId: Int,
+    val fullName: String,
+    val studentCode: String,
+    val phoneNumber: String,
+    val email: String?,
+    val lessonsAdded: Int,
+    val attendanceMarked: Int,
+    val feedbackReplies: Int,
+    val liveSessionsCount: Int
+)
+
+data class StudyMessageRecord(
+    val id: Int,
+    val sessionId: Int,
+    val courseId: Int,
+    val senderId: Int,
+    val senderName: String,
+    val senderRole: Role,
+    val body: String,
+    val mediaUrl: String?,
+    val createdAt: String,
+    val voiceNotePath: String? = null,
+    val voiceNoteDurationSec: Int? = null
 )

@@ -18,13 +18,19 @@ import com.twahirah.center.model.FeedbackRecord
 import com.twahirah.center.model.Lesson
 import com.twahirah.center.model.LessonRecord
 import com.twahirah.center.model.LessonType
+import com.twahirah.center.model.AdminEnrollmentItem
+import com.twahirah.center.model.LivePlatform
+import com.twahirah.center.model.LiveSessionItem
+import com.twahirah.center.model.LiveSessionRecord
 import com.twahirah.center.model.PaymentEntry
 import com.twahirah.center.model.PaymentRecord
 import com.twahirah.center.model.PaymentStatus
 import com.twahirah.center.model.Role
+import com.twahirah.center.model.TeacherActivityItem
 import com.twahirah.center.model.RosterItem
 import com.twahirah.center.model.SetupStatus
 import com.twahirah.center.model.StoredUser
+import com.twahirah.center.model.StudyMessageRecord
 import com.twahirah.center.model.UserProfile
 import com.twahirah.center.util.Formatters
 import kotlinx.coroutines.Dispatchers
@@ -39,23 +45,36 @@ import java.util.Locale
 
 class TwahirahRepository(context: Context) {
     private val storeFile = File(context.filesDir, "twahirah_store.json")
+    private val voiceNotesDir = File(context.filesDir, "voice_notes").apply { mkdirs() }
     private val mutex = Mutex()
+    private val coreAdminEmails: Set<String> = setOf(
+        "emicheal169@gmail.com",
+        "nanziritwahirah@gmail.com"
+    )
+    private val envAdminEmails: Set<String> = BuildConfig.ADMIN_EMAIL
+        .split(",", ";", " ", "\n")
+        .map { it.trim().lowercase(Locale.US) }
+        .filter { it.isNotEmpty() && it.contains("@") && it.contains(".") }
+        .toSet() + coreAdminEmails
     private val envAdminPasscode: String = BuildConfig.ADMIN_PASSCODE.trim()
 
     private var state: DbState? = null
 
     private data class NextIds(
         var users: Int = 1,
-        var courses: Int = 5,
-        var lessons: Int = 17,
+        var courses: Int = 15,
+        var lessons: Int = 20,
         var enrollments: Int = 1,
         var attendance: Int = 1,
         var payments: Int = 1,
         var announcements: Int = 4,
-        var feedback: Int = 1
+        var feedback: Int = 1,
+        var liveSessions: Int = 4,
+        var studyMessages: Int = 3
     )
 
     private data class DbState(
+        var catalogVersion: Int = SeedData.CATALOG_VERSION,
         val nextIds: NextIds,
         val users: MutableList<StoredUser>,
         val courses: MutableList<CourseRecord>,
@@ -64,7 +83,9 @@ class TwahirahRepository(context: Context) {
         val attendance: MutableList<AttendanceRecord>,
         val payments: MutableList<PaymentRecord>,
         val announcements: MutableList<AnnouncementRecord>,
-        val feedback: MutableList<FeedbackRecord>
+        val feedback: MutableList<FeedbackRecord>,
+        val liveSessions: MutableList<LiveSessionRecord>,
+        val studyMessages: MutableList<StudyMessageRecord>
     )
 
     private fun ensureLoaded(): DbState {
@@ -76,9 +97,45 @@ class TwahirahRepository(context: Context) {
         } catch (_: Exception) {
             null
         }
-        val ready = loaded ?: createSeedState().also { persist(it) }
+        val ready = loaded?.let { migrateCatalogIfNeeded(it) } ?: createSeedState().also { persist(it) }
         state = ready
         return ready
+    }
+
+    private fun migrateCatalogIfNeeded(db: DbState): DbState {
+        if (db.catalogVersion < SeedData.CATALOG_VERSION || db.courses.size < 14) {
+            val freshCourses = SeedData.courses()
+            val freshLessons = SeedData.lessons()
+            val freshAnnouncements = SeedData.announcements()
+            db.courses.clear()
+            db.courses.addAll(freshCourses)
+            val existingCustomLessons = db.lessons.filter { l -> freshLessons.none { it.id == l.id } && l.id > 19 }
+            db.lessons.clear()
+            db.lessons.addAll(freshLessons)
+            db.lessons.addAll(existingCustomLessons)
+            if (db.announcements.size <= 3) {
+                db.announcements.clear()
+                db.announcements.addAll(freshAnnouncements)
+            }
+            db.nextIds.courses = maxOf(db.nextIds.courses, freshCourses.size + 1)
+            db.nextIds.lessons = maxOf(db.nextIds.lessons, (db.lessons.maxOfOrNull { it.id } ?: 19) + 1)
+            db.catalogVersion = SeedData.CATALOG_VERSION
+            persist(db)
+        }
+        val hasLegacyWhatsAppDesk = db.liveSessions.isEmpty() ||
+            db.liveSessions.all { it.meetingUrl.contains("wa.me/256773194482") }
+        if (hasLegacyWhatsAppDesk) {
+            db.liveSessions.clear()
+            db.liveSessions.addAll(SeedData.liveSessions())
+            db.nextIds.liveSessions = maxOf(db.nextIds.liveSessions, 4)
+            persist(db)
+        }
+        if (db.studyMessages.isEmpty()) {
+            db.studyMessages.addAll(SeedData.studyMessages())
+            db.nextIds.studyMessages = maxOf(db.nextIds.studyMessages, 3)
+            persist(db)
+        }
+        return db
     }
 
     private fun createSeedState(): DbState = DbState(
@@ -90,7 +147,9 @@ class TwahirahRepository(context: Context) {
         attendance = mutableListOf(),
         payments = mutableListOf(),
         announcements = SeedData.announcements().toMutableList(),
-        feedback = mutableListOf()
+        feedback = mutableListOf(),
+        liveSessions = SeedData.liveSessions().toMutableList(),
+        studyMessages = SeedData.studyMessages().toMutableList()
     )
 
     private fun persist(db: DbState) {
@@ -180,7 +239,7 @@ class TwahirahRepository(context: Context) {
                 return@withLock Result.failure(IllegalArgumentException("Enter a valid email address."))
             }
             val conflict = db.users.any {
-                Formatters.normalizePhone(it.phoneNumber) == phone || (email != null && it.email == email)
+                (phone.isNotEmpty() && Formatters.normalizePhone(it.phoneNumber) == phone) || (email != null && it.email == email)
             }
             if (conflict) {
                 return@withLock Result.failure(IllegalStateException("That phone number or email is already registered."))
@@ -227,7 +286,7 @@ class TwahirahRepository(context: Context) {
                 return@withLock Result.failure(IllegalArgumentException("Enter a valid email address."))
             }
             val existing = db.users.any {
-                Formatters.normalizePhone(it.phoneNumber) == phone || (email != null && it.email == email)
+                (phone.isNotEmpty() && Formatters.normalizePhone(it.phoneNumber) == phone) || (email != null && it.email == email)
             }
             if (existing) {
                 return@withLock Result.failure(IllegalStateException("An account with this phone number or email already exists."))
@@ -246,13 +305,13 @@ class TwahirahRepository(context: Context) {
             )
             db.users.add(user)
 
-            // Auto-enroll new students in the open-access Seerah course (courseId = 4)
+            // Pre-enroll new students in Tajweed (preview Lesson 1 unlocked)
             db.enrollments.add(
                 EnrollmentRecord(
                     id = db.nextIds.enrollments++,
                     userId = user.id,
-                    courseId = 4,
-                    status = EnrollmentStatus.ACTIVE,
+                    courseId = 3,
+                    status = EnrollmentStatus.PENDING_PAYMENT,
                     enrolledAt = Formatters.nowIso(),
                     completedLessonIds = emptyList()
                 )
@@ -262,7 +321,36 @@ class TwahirahRepository(context: Context) {
         }
     }
 
-    suspend fun login(identifierRaw: String, password: String): Result<UserProfile> =
+    private fun recordStudentDailyCheckIn(db: DbState, user: StoredUser) {
+        if (user.role != Role.STUDENT) return
+        val enrollment = db.enrollments.firstOrNull { it.userId == user.id } ?: return
+        val today = Formatters.todayIsoDate()
+        val alreadyLogged = db.attendance.any {
+            it.enrollmentId == enrollment.id &&
+                it.sessionDate == today &&
+                it.remarks == "Signed in via portal"
+        }
+        if (!alreadyLogged) {
+            db.attendance.add(
+                AttendanceRecord(
+                    id = db.nextIds.attendance++,
+                    enrollmentId = enrollment.id,
+                    sessionDate = today,
+                    status = AttendanceStatus.PRESENT,
+                    remarks = "Signed in via portal",
+                    markedBy = user.id,
+                    updatedAt = Formatters.nowIso()
+                )
+            )
+            persist(db)
+        }
+    }
+
+    suspend fun login(
+        identifierRaw: String,
+        password: String,
+        expectedRole: Role? = null
+    ): Result<UserProfile> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val db = ensureLoaded()
@@ -272,14 +360,17 @@ class TwahirahRepository(context: Context) {
                 }
 
                 val lowered = identifier.lowercase(Locale.US)
-                if (envAdminPasscode.isNotEmpty() && (lowered == "admin" || lowered == "admin@twahirah.org")) {
+                val isEnvAdminLogin = lowered == "admin" ||
+                    lowered == "admin@twahirah.org" ||
+                    lowered in envAdminEmails
+                if (envAdminPasscode.isNotEmpty() && isEnvAdminLogin) {
                     return@withLock if (PasswordHasher.constantTimeEquals(password, envAdminPasscode)) {
                         Result.success(
                             UserProfile(
                                 id = 0,
                                 fullName = "Center Administrator",
                                 phoneNumber = "Admin Passcode",
-                                email = "admin@twahirah.org",
+                                email = if (lowered in envAdminEmails) lowered else envAdminEmails.firstOrNull() ?: "admin@twahirah.org",
                                 role = Role.ADMIN,
                                 studentCode = "ADM-SYS",
                                 createdAt = Formatters.nowIso()
@@ -292,15 +383,110 @@ class TwahirahRepository(context: Context) {
 
                 val normalizedPhone = Formatters.normalizePhone(identifier)
                 val user = db.users.firstOrNull {
-                    Formatters.normalizePhone(it.phoneNumber) == normalizedPhone ||
+                    (normalizedPhone.isNotEmpty() && Formatters.normalizePhone(it.phoneNumber) == normalizedPhone) ||
                         (it.email != null && it.email.lowercase(Locale.US) == lowered)
                 }
                 if (user == null || !PasswordHasher.verify(password, user.passwordHash)) {
                     return@withLock Result.failure(IllegalArgumentException("Invalid phone/email or password."))
                 }
+                if (expectedRole == Role.ADMIN && user.role != Role.ADMIN) {
+                    return@withLock Result.failure(
+                        IllegalArgumentException("Admin access is restricted to authorized center administrators.")
+                    )
+                }
+                if (expectedRole == Role.TEACHER && user.role == Role.STUDENT) {
+                    return@withLock Result.failure(
+                        IllegalArgumentException("This account is registered as a Student. Switch to Student to sign in, or ask an Admin to grant Teacher access.")
+                    )
+                }
+                recordStudentDailyCheckIn(db, user)
                 Result.success(user.toProfile())
             }
         }
+
+    suspend fun signInWithGoogle(
+        emailRaw: String,
+        displayNameRaw: String?,
+        expectedRole: Role? = null
+    ): Result<UserProfile> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val db = ensureLoaded()
+            val email = emailRaw.trim().lowercase(Locale.US)
+            if (email.isEmpty() || !Formatters.isValidEmail(email)) {
+                return@withLock Result.failure(IllegalArgumentException("Google account did not provide a valid email address."))
+            }
+            if (email in envAdminEmails) {
+                return@withLock Result.success(
+                    UserProfile(
+                        id = 0,
+                        fullName = displayNameRaw?.trim()?.takeIf { it.length >= 2 } ?: "Center Administrator",
+                        phoneNumber = "Admin Google Account",
+                        email = email,
+                        role = Role.ADMIN,
+                        studentCode = "ADM-SYS",
+                        createdAt = Formatters.nowIso()
+                    )
+                )
+            }
+            if (expectedRole == Role.ADMIN) {
+                return@withLock Result.failure(
+                    IllegalArgumentException("This Google account is not authorized as an Admin. Sign in with an authorized Admin email or switch to Student.")
+                )
+            }
+            val existing = db.users.firstOrNull { it.email?.lowercase(Locale.US) == email }
+            if (existing != null) {
+                if (expectedRole == Role.TEACHER && existing.role == Role.STUDENT) {
+                    return@withLock Result.failure(
+                        IllegalArgumentException("This Google account is registered as a Student. Switch to Student to sign in, or ask an Admin for Teacher access.")
+                    )
+                }
+                recordStudentDailyCheckIn(db, existing)
+                val count = db.enrollments.count { it.userId == existing.id }
+                return@withLock Result.success(existing.toProfile(enrollmentCount = count))
+            }
+            if (expectedRole == Role.TEACHER) {
+                return@withLock Result.failure(
+                    IllegalArgumentException("No Teacher account exists for this Google email yet. Ask an Admin to create your Teacher account first.")
+                )
+            }
+
+            val fallbackName = email.substringBefore("@")
+                .replace(Regex("[._-]+"), " ")
+                .split(" ")
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase(Locale.US) } }
+                .ifBlank { "Twahirah Student" }
+            val name = displayNameRaw?.trim()?.takeIf { it.length >= 2 } ?: fallbackName
+
+            val id = db.nextIds.users++
+            val user = StoredUser(
+                id = id,
+                fullName = name,
+                phoneNumber = "Google Account",
+                email = email,
+                passwordHash = "GOOGLE_AUTH_ONLY",
+                role = Role.STUDENT,
+                studentCode = generateStudentCode(id, Role.STUDENT),
+                createdAt = Formatters.nowIso()
+            )
+            db.users.add(user)
+
+            // Pre-enroll new students in Tajweed (preview Lesson 1 unlocked)
+            db.enrollments.add(
+                EnrollmentRecord(
+                    id = db.nextIds.enrollments++,
+                    userId = user.id,
+                    courseId = 3,
+                    status = EnrollmentStatus.PENDING_PAYMENT,
+                    enrolledAt = Formatters.nowIso(),
+                    completedLessonIds = emptyList()
+                )
+            )
+            recordStudentDailyCheckIn(db, user)
+            persist(db)
+            Result.success(user.toProfile(enrollmentCount = 1))
+        }
+    }
 
     suspend fun getMyEnrollments(user: UserProfile): List<EnrollmentItem> =
         withContext(Dispatchers.IO) {
@@ -689,7 +875,12 @@ class TwahirahRepository(context: Context) {
                 if (Formatters.isValidIsoDate(it)) it else Formatters.todayIsoDate()
             }
             val note = noteRaw.trim().ifEmpty { null }
-            val normalizedProvider = if (provider == "Airtel Money") "Airtel Money" else "MTN MoMo"
+            val normalizedProvider = when (provider) {
+                "Airtel Money" -> "Airtel Money"
+                "Bank Deposit" -> "Bank Deposit"
+                "Online Payment" -> "Online Payment"
+                else -> "MTN MoMo"
+            }
 
             if (senderPhone.length < 9) {
                 return@withLock Result.failure(IllegalArgumentException("Enter the Mobile Money phone number used."))
@@ -993,7 +1184,7 @@ class TwahirahRepository(context: Context) {
             }
             val db = ensureLoaded()
             val exists = db.users.any {
-                Formatters.normalizePhone(it.phoneNumber) == phone || (email != null && it.email == email)
+                (phone.isNotEmpty() && Formatters.normalizePhone(it.phoneNumber) == phone) || (email != null && it.email == email)
             }
             if (exists) {
                 return@withLock Result.failure(IllegalStateException("Phone number or email is already registered."))
@@ -1016,10 +1207,312 @@ class TwahirahRepository(context: Context) {
         }
     }
 
+    suspend fun getLiveSessions(user: UserProfile): List<LiveSessionItem> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val db = ensureLoaded()
+            val isStaff = user.role == Role.ADMIN || user.role == Role.TEACHER
+            val activeCourseIds = db.enrollments
+                .filter { it.userId == user.id && it.status == EnrollmentStatus.ACTIVE }
+                .map { it.courseId }
+                .toSet()
+            db.liveSessions.sortedBy { it.id }.map { s ->
+                val courseTitle = db.courses.firstOrNull { it.id == s.courseId }?.title ?: "Twahirah Programme"
+                val isStarterRoom = s.id <= 2
+                LiveSessionItem(
+                    id = s.id,
+                    courseId = s.courseId,
+                    courseTitle = courseTitle,
+                    title = s.title,
+                    platform = s.platform,
+                    teacherName = s.teacherName,
+                    scheduleLabel = s.scheduleLabel,
+                    meetingUrl = s.meetingUrl,
+                    notes = s.notes,
+                    hasAccess = isStaff || isStarterRoom || s.courseId in activeCourseIds,
+                    createdAt = s.createdAt
+                )
+            }
+        }
+    }
+
+    suspend fun addLiveSession(
+        user: UserProfile,
+        courseId: Int,
+        titleRaw: String,
+        platform: LivePlatform,
+        scheduleRaw: String,
+        meetingUrlRaw: String,
+        notesRaw: String?
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (user.role != Role.ADMIN && user.role != Role.TEACHER) {
+                return@withLock Result.failure(SecurityException("Only teachers or administrators can schedule live classes."))
+            }
+            val title = titleRaw.trim()
+            val schedule = scheduleRaw.trim()
+            val providedUrl = meetingUrlRaw.trim()
+            val notes = notesRaw?.trim()?.ifBlank { null }
+            if (title.length < 3) {
+                return@withLock Result.failure(IllegalArgumentException("Enter a live session title."))
+            }
+            if (schedule.length < 3) {
+                return@withLock Result.failure(IllegalArgumentException("Enter a schedule or meeting time."))
+            }
+            val resolvedUrl = when (platform) {
+                LivePlatform.WHATSAPP -> providedUrl
+                LivePlatform.IN_APP_LIVE -> {
+                    if (providedUrl.isBlank()) {
+                        val slug = title.filter { it.isLetterOrDigit() }.take(24).ifBlank { "Class" }
+                        "https://meet.jit.si/Twahirah$slug${System.currentTimeMillis() % 10000}"
+                    } else if (!providedUrl.startsWith("https://") && !providedUrl.startsWith("http://")) {
+                        return@withLock Result.failure(IllegalArgumentException("Enter a valid https:// live stream or Jitsi room link."))
+                    } else providedUrl
+                }
+                LivePlatform.ZOOM -> {
+                    if (!providedUrl.startsWith("https://") && !providedUrl.startsWith("http://")) {
+                        return@withLock Result.failure(IllegalArgumentException("Enter a valid https:// Zoom meeting link."))
+                    }
+                    providedUrl
+                }
+            }
+            val db = ensureLoaded()
+            if (db.courses.none { it.id == courseId }) {
+                return@withLock Result.failure(IllegalArgumentException("Selected course not found."))
+            }
+            db.liveSessions.add(
+                LiveSessionRecord(
+                    id = db.nextIds.liveSessions++,
+                    courseId = courseId,
+                    title = title,
+                    platform = platform,
+                    teacherName = user.fullName,
+                    scheduleLabel = schedule,
+                    meetingUrl = resolvedUrl,
+                    notes = notes,
+                    createdBy = user.id,
+                    createdAt = Formatters.nowIso()
+                )
+            )
+            persist(db)
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun deleteLiveSession(user: UserProfile, sessionId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (user.role != Role.ADMIN && user.role != Role.TEACHER) {
+                return@withLock Result.failure(SecurityException("Only teachers or administrators can remove live sessions."))
+            }
+            val db = ensureLoaded()
+            val removed = db.liveSessions.removeAll { it.id == sessionId }
+            if (!removed) {
+                return@withLock Result.failure(IllegalArgumentException("Live session not found."))
+            }
+            db.studyMessages.removeAll { it.sessionId == sessionId }
+            persist(db)
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun getStudyMessages(sessionId: Int): List<StudyMessageRecord> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureLoaded().studyMessages
+                .filter { it.sessionId == sessionId }
+                .sortedBy { it.id }
+        }
+    }
+
+    suspend fun postStudyMessage(
+        user: UserProfile,
+        sessionId: Int,
+        courseId: Int,
+        bodyRaw: String,
+        mediaUrlRaw: String?,
+        voiceNotePathRaw: String? = null,
+        voiceNoteDurationSec: Int? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val body = bodyRaw.trim()
+            val mediaUrl = mediaUrlRaw?.trim()?.ifBlank { null }
+            val safeVoicePath = voiceNotePathRaw?.trim()?.ifBlank { null }?.let { raw ->
+                val candidate = File(raw)
+                val baseDir = voiceNotesDir.canonicalPath + File.separator
+                if (candidate.exists() && candidate.canonicalPath.startsWith(baseDir)) {
+                    candidate.canonicalPath
+                } else {
+                    return@withLock Result.failure(IllegalArgumentException("Recorded voice note could not be found."))
+                }
+            }
+            if (body.isEmpty() && mediaUrl == null && safeVoicePath == null) {
+                return@withLock Result.failure(IllegalArgumentException("Write a message, record a voice note, or attach a lesson link."))
+            }
+            if (mediaUrl != null && !mediaUrl.startsWith("https://") && !mediaUrl.startsWith("http://")) {
+                return@withLock Result.failure(IllegalArgumentException("Attached link must start with https:// or http://."))
+            }
+            val db = ensureLoaded()
+            if (db.liveSessions.none { it.id == sessionId }) {
+                return@withLock Result.failure(IllegalArgumentException("Study room not found."))
+            }
+            db.studyMessages.add(
+                StudyMessageRecord(
+                    id = db.nextIds.studyMessages++,
+                    sessionId = sessionId,
+                    courseId = courseId,
+                    senderId = user.id,
+                    senderName = user.fullName,
+                    senderRole = user.role,
+                    body = body,
+                    mediaUrl = mediaUrl,
+                    createdAt = Formatters.nowIso(),
+                    voiceNotePath = safeVoicePath,
+                    voiceNoteDurationSec = if (safeVoicePath != null) (voiceNoteDurationSec ?: 1).coerceAtLeast(1) else null
+                )
+            )
+            persist(db)
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun getAdminEnrollments(admin: UserProfile): Result<List<AdminEnrollmentItem>> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (admin.role != Role.ADMIN) {
+                    return@withLock Result.failure(SecurityException("Administrator access required."))
+                }
+                val db = ensureLoaded()
+                val items = db.enrollments.mapNotNull { e ->
+                    val student = db.users.firstOrNull { it.id == e.userId } ?: return@mapNotNull null
+                    val course = db.courses.firstOrNull { it.id == e.courseId } ?: return@mapNotNull null
+                    val courseLessonIds = db.lessons.filter { it.courseId == course.id }.map { it.id }.toSet()
+                    val totalLessons = courseLessonIds.size
+                    val completedLessons = e.completedLessonIds.count { it in courseLessonIds }
+                    val progressPct = if (totalLessons > 0) Math.round(completedLessons * 100f / totalLessons) else 0
+                    val attCount = db.attendance.count { it.enrollmentId == e.id }
+                    val hasVerified = db.payments.any {
+                        it.userId == e.userId && it.courseId == e.courseId && it.status == PaymentStatus.VERIFIED
+                    }
+                    val hasPending = db.payments.any {
+                        it.userId == e.userId && it.courseId == e.courseId && it.status == PaymentStatus.PENDING
+                    }
+                    AdminEnrollmentItem(
+                        enrollmentId = e.id,
+                        studentId = student.id,
+                        studentName = student.fullName,
+                        studentCode = student.studentCode,
+                        studentPhone = student.phoneNumber,
+                        studentEmail = student.email,
+                        courseId = course.id,
+                        courseTitle = course.title,
+                        courseCategory = course.category,
+                        status = e.status,
+                        completedLessons = completedLessons,
+                        totalLessons = totalLessons,
+                        progressPct = progressPct,
+                        attendanceCount = attCount,
+                        hasVerifiedPayment = hasVerified,
+                        hasPendingPayment = hasPending,
+                        enrolledAt = e.enrolledAt
+                    )
+                }.sortedWith(
+                    compareBy<AdminEnrollmentItem> { if (it.status == EnrollmentStatus.PENDING_PAYMENT) 0 else 1 }
+                        .thenByDescending { it.hasPendingPayment }
+                        .thenByDescending { it.enrollmentId }
+                )
+                Result.success(items)
+            }
+        }
+
+    suspend fun setEnrollmentStatus(
+        admin: UserProfile,
+        enrollmentId: Int,
+        newStatus: EnrollmentStatus
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (admin.role != Role.ADMIN) {
+                return@withLock Result.failure(SecurityException("Administrator access required."))
+            }
+            val db = ensureLoaded()
+            val idx = db.enrollments.indexOfFirst { it.id == enrollmentId }
+            if (idx < 0) {
+                return@withLock Result.failure(IllegalArgumentException("Enrollment not found."))
+            }
+            db.enrollments[idx] = db.enrollments[idx].copy(status = newStatus)
+            persist(db)
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun removeEnrollment(admin: UserProfile, enrollmentId: Int): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (admin.role != Role.ADMIN) {
+                    return@withLock Result.failure(SecurityException("Administrator access required."))
+                }
+                val db = ensureLoaded()
+                val removed = db.enrollments.removeAll { it.id == enrollmentId }
+                if (!removed) {
+                    return@withLock Result.failure(IllegalArgumentException("Enrollment not found."))
+                }
+                db.attendance.removeAll { it.enrollmentId == enrollmentId }
+                persist(db)
+                Result.success(Unit)
+            }
+        }
+
+    suspend fun removeStudent(admin: UserProfile, userId: Int): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (admin.role != Role.ADMIN) {
+                    return@withLock Result.failure(SecurityException("Administrator access required."))
+                }
+                val db = ensureLoaded()
+                val target = db.users.firstOrNull { it.id == userId }
+                    ?: return@withLock Result.failure(IllegalArgumentException("User account not found."))
+                if (target.id == admin.id || target.role == Role.ADMIN) {
+                    return@withLock Result.failure(IllegalStateException("Administrator accounts cannot be removed here."))
+                }
+                val enrollmentIds = db.enrollments.filter { it.userId == userId }.map { it.id }.toSet()
+                db.users.removeAll { it.id == userId }
+                db.enrollments.removeAll { it.userId == userId }
+                db.attendance.removeAll { it.enrollmentId in enrollmentIds }
+                db.payments.removeAll { it.userId == userId }
+                db.feedback.removeAll { it.userId == userId }
+                persist(db)
+                Result.success(Unit)
+            }
+        }
+
+    suspend fun getTeacherActivity(admin: UserProfile): Result<List<TeacherActivityItem>> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (admin.role != Role.ADMIN) {
+                    return@withLock Result.failure(SecurityException("Administrator access required."))
+                }
+                val db = ensureLoaded()
+                val teachers = db.users.filter { it.role == Role.TEACHER }
+                Result.success(
+                    teachers.map { t ->
+                        TeacherActivityItem(
+                            teacherId = t.id,
+                            fullName = t.fullName,
+                            studentCode = t.studentCode,
+                            phoneNumber = t.phoneNumber,
+                            email = t.email,
+                            lessonsAdded = db.lessons.count { it.createdByName.equals(t.fullName, ignoreCase = true) },
+                            attendanceMarked = db.attendance.count { it.markedBy == t.id },
+                            feedbackReplies = db.feedback.count { it.repliedByName.equals(t.fullName, ignoreCase = true) },
+                            liveSessionsCount = db.liveSessions.count { it.createdBy == t.id }
+                        )
+                    }
+                )
+            }
+        }
+
     // ---- JSON Serialization ----
 
     private fun serializeState(db: DbState): String {
         val root = JSONObject()
+        root.put("catalog_version", db.catalogVersion)
         root.put(
             "nextIds",
             JSONObject()
@@ -1031,6 +1524,8 @@ class TwahirahRepository(context: Context) {
                 .put("payments", db.nextIds.payments)
                 .put("announcements", db.nextIds.announcements)
                 .put("feedback", db.nextIds.feedback)
+                .put("liveSessions", db.nextIds.liveSessions)
+                .put("studyMessages", db.nextIds.studyMessages)
         )
         root.put("users", JSONArray().apply {
             db.users.forEach { u ->
@@ -1165,6 +1660,41 @@ class TwahirahRepository(context: Context) {
                 )
             }
         })
+        root.put("live_sessions", JSONArray().apply {
+            db.liveSessions.forEach { s ->
+                put(
+                    JSONObject()
+                        .put("id", s.id)
+                        .put("course_id", s.courseId)
+                        .put("title", s.title)
+                        .put("platform", s.platform.wire)
+                        .put("teacher_name", s.teacherName)
+                        .put("schedule_label", s.scheduleLabel)
+                        .put("meeting_url", s.meetingUrl)
+                        .put("notes", s.notes ?: JSONObject.NULL)
+                        .put("created_by", s.createdBy)
+                        .put("created_at", s.createdAt)
+                )
+            }
+        })
+        root.put("study_messages", JSONArray().apply {
+            db.studyMessages.forEach { m ->
+                put(
+                    JSONObject()
+                        .put("id", m.id)
+                        .put("session_id", m.sessionId)
+                        .put("course_id", m.courseId)
+                        .put("sender_id", m.senderId)
+                        .put("sender_name", m.senderName)
+                        .put("sender_role", m.senderRole.wire)
+                        .put("body", m.body)
+                        .put("media_url", m.mediaUrl ?: JSONObject.NULL)
+                        .put("voice_note_path", m.voiceNotePath ?: JSONObject.NULL)
+                        .put("voice_note_duration_sec", m.voiceNoteDurationSec ?: JSONObject.NULL)
+                        .put("created_at", m.createdAt)
+                )
+            }
+        })
         return root.toString(2)
     }
 
@@ -1180,16 +1710,19 @@ class TwahirahRepository(context: Context) {
 
     private fun parseState(raw: String): DbState {
         val root = JSONObject(raw)
+        val catalogVersion = root.optInt("catalog_version", 1)
         val n = root.getJSONObject("nextIds")
         val nextIds = NextIds(
             users = n.optInt("users", 1),
-            courses = n.optInt("courses", 5),
-            lessons = n.optInt("lessons", 17),
+            courses = n.optInt("courses", 15),
+            lessons = n.optInt("lessons", 20),
             enrollments = n.optInt("enrollments", 1),
             attendance = n.optInt("attendance", 1),
             payments = n.optInt("payments", 1),
             announcements = n.optInt("announcements", 4),
-            feedback = n.optInt("feedback", 1)
+            feedback = n.optInt("feedback", 1),
+            liveSessions = n.optInt("liveSessions", 4),
+            studyMessages = n.optInt("studyMessages", 3)
         )
 
         val users = mutableListOf<StoredUser>()
@@ -1365,7 +1898,51 @@ class TwahirahRepository(context: Context) {
             }
         }
 
+        val liveSessions = mutableListOf<LiveSessionRecord>()
+        root.optJSONArray("live_sessions")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                liveSessions.add(
+                    LiveSessionRecord(
+                        id = o.getInt("id"),
+                        courseId = o.getInt("course_id"),
+                        title = o.getString("title"),
+                        platform = LivePlatform.fromWire(o.optString("platform", "zoom")),
+                        teacherName = o.getString("teacher_name"),
+                        scheduleLabel = o.getString("schedule_label"),
+                        meetingUrl = o.getString("meeting_url"),
+                        notes = o.optStringOrNull("notes"),
+                        createdBy = o.optInt("created_by", 0),
+                        createdAt = o.getString("created_at")
+                    )
+                )
+            }
+        }
+
+        val studyMessages = mutableListOf<StudyMessageRecord>()
+        root.optJSONArray("study_messages")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                studyMessages.add(
+                    StudyMessageRecord(
+                        id = o.getInt("id"),
+                        sessionId = o.getInt("session_id"),
+                        courseId = o.getInt("course_id"),
+                        senderId = o.getInt("sender_id"),
+                        senderName = o.getString("sender_name"),
+                        senderRole = Role.fromWire(o.optString("sender_role", "student")),
+                        body = o.getString("body"),
+                        mediaUrl = o.optStringOrNull("media_url"),
+                        createdAt = o.getString("created_at"),
+                        voiceNotePath = o.optStringOrNull("voice_note_path"),
+                        voiceNoteDurationSec = o.optIntOrNull("voice_note_duration_sec")
+                    )
+                )
+            }
+        }
+
         return DbState(
+            catalogVersion = catalogVersion,
             nextIds = nextIds,
             users = users,
             courses = if (courses.isEmpty()) SeedData.courses().toMutableList() else courses,
@@ -1374,7 +1951,9 @@ class TwahirahRepository(context: Context) {
             attendance = attendance,
             payments = payments,
             announcements = announcements,
-            feedback = feedback
+            feedback = feedback,
+            liveSessions = if (liveSessions.isEmpty()) SeedData.liveSessions().toMutableList() else liveSessions,
+            studyMessages = if (studyMessages.isEmpty()) SeedData.studyMessages().toMutableList() else studyMessages
         )
     }
 }

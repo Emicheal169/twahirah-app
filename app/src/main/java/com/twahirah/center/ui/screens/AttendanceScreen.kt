@@ -110,6 +110,38 @@ fun AttendanceScreen(
 
         if (isStaff) {
             item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AttendanceMetricTile(
+                        "Present",
+                        recentStaff.count { it.status == AttendanceStatus.PRESENT },
+                        EmeraldBrand,
+                        Modifier.weight(1f)
+                    )
+                    AttendanceMetricTile(
+                        "Late",
+                        recentStaff.count { it.status == AttendanceStatus.LATE },
+                        GoldAccent,
+                        Modifier.weight(1f)
+                    )
+                    AttendanceMetricTile(
+                        "Excused",
+                        recentStaff.count { it.status == AttendanceStatus.EXCUSED },
+                        InkMuted,
+                        Modifier.weight(1f)
+                    )
+                    AttendanceMetricTile(
+                        "Absent",
+                        recentStaff.count { it.status == AttendanceStatus.ABSENT },
+                        ErrorAccent,
+                        Modifier.weight(1f)
+                    )
+                }
+            }
+
+            item {
                 PortalCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text(

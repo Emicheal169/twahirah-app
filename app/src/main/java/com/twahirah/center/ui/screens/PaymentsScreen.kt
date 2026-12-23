@@ -2,6 +2,7 @@ package com.twahirah.center.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.webkit.WebResourceRequest
@@ -104,9 +105,11 @@ fun PaymentsScreen(
     var selectedCourse by remember(defaultCourse) { mutableStateOf(defaultCourse) }
     var provider by remember { mutableStateOf("MTN MoMo") }
     var senderPhone by remember {
-        mutableStateOf(if (user.phoneNumber != "Admin Passcode") user.phoneNumber else "")
+        mutableStateOf(
+            if (user.phoneNumber != "Admin Passcode" && user.phoneNumber != "Google Account") user.phoneNumber else ""
+        )
     }
-    var amountUgx by remember { mutableStateOf((defaultCourse?.feeUgx?.takeIf { it > 0 } ?: 85000).toString()) }
+    var amountUgx by remember { mutableStateOf((defaultCourse?.feeUgx?.takeIf { it > 0 } ?: 70000).toString()) }
     var txRef by remember { mutableStateOf("") }
     var paymentDate by remember { mutableStateOf(Formatters.todayIsoDate()) }
     var note by remember { mutableStateOf("") }
@@ -116,7 +119,7 @@ fun PaymentsScreen(
         if (initialCourseId != null) {
             courses.firstOrNull { it.id == initialCourseId }?.let { c ->
                 selectedCourse = c
-                amountUgx = (if (c.feeUgx > 0) c.feeUgx else 85000).toString()
+                amountUgx = (if (c.feeUgx > 0) c.feeUgx else 70000).toString()
             }
         }
     }
@@ -128,9 +131,51 @@ fun PaymentsScreen(
     ) {
         item {
             PageHeader(
-                title = "Mobile Money & Receipts",
-                subtitle = "Submit your MTN MoMo or Airtel Money transaction reference and download verified tuition receipts."
+                title = "Payments & Receipts",
+                subtitle = "Review official payment plans, submit your transaction reference, and download verified receipts."
             )
+        }
+
+        item {
+            PortalCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Monthly Payment Plan & Discounts",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Ink
+                    )
+                    Text(
+                        text = "Standard monthly rates: Zoom programmes UGX 70,000/mo · WhatsApp programmes UGX 40,000/mo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                    HorizontalDivider(color = Hairline)
+                    PlanRateRow("Standard monthly", "UGX 40,000 / 70,000", "—")
+                    PlanRateRow("3–5 months commitment", "UGX 37,000 / mo", "7.5% off")
+                    PlanRateRow("6–7 months commitment", "UGX 35,000 / mo", "12.5% off")
+                    PlanRateRow("9 months and above", "UGX 32,000 / mo", "Up to 20%")
+                    Text(
+                        text = "Note: Discounted rates apply to selected courses (including Tajweed and Hifdh Al-Quran). Confirm eligibility with administration before paying.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                    HorizontalDivider(color = Hairline)
+                    Text(
+                        text = "Swalah (Prayer) Study Frequency",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Ink
+                    )
+                    PlanRateRow("2 days a week", "UGX 70,000 / mo", "Standard")
+                    PlanRateRow("3 days a week", "UGX 100,000 / mo", "Intensive")
+                    PlanRateRow("5 days a week", "UGX 150,000 / mo", "Daily track")
+                    HorizontalDivider(color = Hairline)
+                    Text(
+                        text = "Registration: One-time compulsory registration fee paid upon enrolment. Students may enrol in more than one course and receive a certificate upon completion.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                }
+            }
         }
 
         item {
@@ -141,6 +186,7 @@ fun PaymentsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = Ink
                     )
+                    val context = LocalContext.current
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = CanvasBg,
@@ -148,27 +194,63 @@ fun PaymentsScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
-                                text = "Center Mobile Money Channels",
+                                text = "Accepted Methods & Official Contacts",
                                 style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp),
                                 color = Ink
                             )
                             Text(
-                                text = stringResource(R.string.mtn_momo_channel),
-                                fontFamily = IbmPlexMonoFamily,
-                                fontSize = 11.sp,
+                                text = "MTN Mobile Money (MoMo Pay) · Airtel Money · Bank Deposit · Online Payment",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = InkMuted
                             )
                             Text(
-                                text = stringResource(R.string.airtel_money_channel),
+                                text = "WhatsApp: +256 773 194482 · Tel: +256 708 384604",
                                 fontFamily = IbmPlexMonoFamily,
                                 fontSize = 11.sp,
-                                color = InkMuted
+                                color = Ink
                             )
                             Text(
-                                text = "Use your Student ID (${user.studentCode}) as the reason.",
+                                text = "Plot 716, Gayaza–Kijabijjo, Wakiso District",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkMuted
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        val uri = Uri.parse("https://wa.me/256773194482")
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("WhatsApp", color = EmeraldBrand, fontSize = 12.sp)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val uri = Uri.parse("tel:+256708384604")
+                                        context.startActivity(Intent(Intent.ACTION_DIAL, uri))
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Call Center", color = EmeraldBrand, fontSize = 12.sp)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val uri = Uri.parse("https://twahirahislamiccenter.com")
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Website", color = EmeraldBrand, fontSize = 12.sp)
+                                }
+                            }
+                            Text(
+                                text = "Use your Student ID (${user.studentCode}) as the payment reason.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkMuted
                             )
@@ -180,35 +262,40 @@ fun PaymentsScreen(
                         label = "Course",
                         options = courses,
                         selectedOption = selectedCourse,
-                        optionLabel = { "${it.title} (${Formatters.formatUgx(it.feeUgx)})" },
+                        optionLabel = { "${it.title} (${Formatters.formatUgxMonthly(it.feeUgx)})" },
                         onSelect = { course ->
                             selectedCourse = course
                             if (course.feeUgx > 0) amountUgx = course.feeUgx.toString()
                         }
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        listOf("MTN MoMo", "Airtel Money").forEach { channel ->
-                            val selected = provider == channel
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) EmeraldWash else SurfaceWhite,
-                                border = BorderStroke(1.dp, if (selected) EmeraldBrand else InputBorder),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { provider = channel }
+                    val methods = listOf("MTN MoMo", "Airtel Money", "Bank Deposit", "Online Payment")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        methods.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    text = channel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) EmeraldBrand else InkMuted,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 13.dp)
-                                )
+                                pair.forEach { channel ->
+                                    val selected = provider == channel
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) EmeraldWash else SurfaceWhite,
+                                        border = BorderStroke(1.dp, if (selected) EmeraldBrand else InputBorder),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { provider = channel }
+                                    ) {
+                                        Text(
+                                            text = channel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) EmeraldBrand else InkMuted,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -382,6 +469,42 @@ fun PaymentsScreen(
         OfficialReceiptDialog(
             payment = receipt,
             onDismiss = { receiptModal = null }
+        )
+    }
+}
+
+@Composable
+private fun PlanRateRow(
+    duration: String,
+    price: String,
+    note: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = duration,
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink,
+            modifier = Modifier.weight(1.1f)
+        )
+        Text(
+            text = price,
+            fontFamily = IbmPlexMonoFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = EmeraldBrand,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1.1f)
+        )
+        Text(
+            text = note,
+            style = MaterialTheme.typography.bodySmall,
+            color = InkMuted,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.7f)
         )
     }
 }
