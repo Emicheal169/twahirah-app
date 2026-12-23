@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Twahirah</string>
+    <string name="center_full_name">Twahirah Islamic Center</string>
+    <string name="portal_subtitle">Student Learning Portal</string>
+    <string name="auth_arabic_quote">طَلَبُ الْعِلْمِ فَرِيضَةٌ عَلَىٰ كُلِّ مُسْلِمٍ</string>
+    <string name="auth_hero_title">A calm home for sacred knowledge and steady study</string>
+    <string name="auth_hero_body">Access your Quran &amp; Tajweed, Arabic, Fiqh, and Seerah classrooms, track session attendance, exchange feedback with teachers, and keep official Mobile Money receipts in one place.</string>
+    <string name="mtn_momo_channel">MTN MoMo: +256 772 000 112 (Twahirah Center)</string>
+    <string name="airtel_money_channel">Airtel Money: +256 752 000 112 (Twahirah Center)</string>
+</resources>
